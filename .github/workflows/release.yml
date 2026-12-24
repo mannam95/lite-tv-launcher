@@ -1,5 +1,6 @@
 # Automated release: on every push to main, compute the next version from the
-# commit messages, build a signed APK, tag the commit and publish a GitHub Release.
+# commit messages, build one signed APK per device flavor, tag the commit and
+# publish a GitHub Release with all of them.
 #
 # How the version is chosen (Conventional Commits, since the last vX.Y.Z tag):
 #   feat!: / fix!: / "BREAKING CHANGE"  -> major   (1.2.3 -> 2.0.0)
@@ -88,7 +89,7 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - name: Build signed release APK
+      - name: Build signed release APKs
         if: steps.version.outputs.release == 'true'
         env:
           LTV_VERSION_NAME: ${{ steps.version.outputs.version }}
@@ -101,16 +102,19 @@ jobs:
           export LTV_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
           echo "$LTV_KEYSTORE_BASE64" | base64 -d > "$LTV_KEYSTORE_FILE"
           ./gradlew --no-daemon assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk lite-tv-launcher.apk
+          # One APK per flavor, already named by Gradle (lite-tv-launcher-<device>.apk).
+          mkdir dist
+          cp app/build/outputs/apk/*/release/*.apk dist/
+          ls -l dist
 
-      # Fixed asset name so .../releases/latest/download/lite-tv-launcher.apk always
-      # points at the newest build. gh creates the tag at --target itself.
+      # Fixed asset names so .../releases/latest/download/lite-tv-launcher-<device>.apk
+      # always points at the newest build. gh creates the tag at --target itself.
       - name: Tag commit and create GitHub Release
         if: steps.version.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.version.outputs.tag }}" lite-tv-launcher.apk \
+          gh release create "${{ steps.version.outputs.tag }}" dist/*.apk \
             --target "${{ github.sha }}" \
             --title "${{ steps.version.outputs.version }}" \
             --generate-notes

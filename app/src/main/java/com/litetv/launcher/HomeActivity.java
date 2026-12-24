@@ -34,7 +34,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -50,13 +49,7 @@ public class HomeActivity extends Activity {
     private static final int ACCENT = 0xFFFFB547;
     private static final int TEXT_DIM = 0xFF8A94A6;
 
-    // Shown as header chips instead of grid tiles.
-    private static final Set<String> EXCLUDED = new LinkedHashSet<>(Arrays.asList(
-            "com.android.tv.settings", "com.tcl.suspension"));
-    private static final String DEFAULT_ORDER = "com.google.android.youtube.tv,in.startv.hotstar,"
-            + "ahaflix.tv,com.sonyliv,com.graymatrix.did,com.jio.media.stb.ondemand,"
-            + "com.netflix.ninja,com.amazon.amazonvideo.livingroom,com.android.vending";
-    private static final String DEFAULT_HIDDEN = "com.google.android.videos";
+    // Device-specific defaults (excluded apps, first-run order and hidden set) live in each flavor's Device.java.
 
     private static final class App {
         String pkg;
@@ -154,10 +147,12 @@ public class HomeActivity extends Activity {
         clock.addView(date);
         header.addView(clock, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        header.addView(chip("Inputs", v -> openInputs()));
-        View gap = new View(this);
-        header.addView(gap, new LinearLayout.LayoutParams(dp(12), 1));
-        header.addView(chip("Settings", v -> safeStart(new Intent(Settings.ACTION_SETTINGS))));
+        Intent inputs = Device.inputs(this);
+        if (inputs != null) {
+            header.addView(chip("Inputs", v -> safeStart(inputs)));
+            header.addView(new View(this), new LinearLayout.LayoutParams(dp(12), 1));
+        }
+        header.addView(chip("Settings", v -> safeStart(Device.settings(this))));
         root.addView(header);
 
         TextView title = new TextView(this);
@@ -200,15 +195,6 @@ public class HomeActivity extends Activity {
         return chip;
     }
 
-    private void openInputs() {
-        Intent inputs = new Intent("com.android.tv.action.VIEW_INPUTS");
-        if (inputs.resolveActivity(getPackageManager()) != null) {
-            safeStart(inputs);
-        } else {
-            safeStart(getPackageManager().getLaunchIntentForPackage("com.tcl.suspension"));
-        }
-    }
-
     private void safeStart(Intent intent) {
         if (intent == null) return;
         try {
@@ -233,11 +219,14 @@ public class HomeActivity extends Activity {
 
     private void loadApps() {
         PackageManager pm = getPackageManager();
-        Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
+        List<ResolveInfo> found = new ArrayList<>();
+        for (String category : Device.CATEGORIES) {
+            found.addAll(pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(category), 0));
+        }
         Map<String, App> byPkg = new HashMap<>();
-        for (ResolveInfo ri : pm.queryIntentActivities(query, 0)) {
+        for (ResolveInfo ri : found) {
             String pkg = ri.activityInfo.packageName;
-            if (pkg.equals(getPackageName()) || EXCLUDED.contains(pkg) || byPkg.containsKey(pkg)) continue;
+            if (pkg.equals(getPackageName()) || Device.EXCLUDED.contains(pkg) || byPkg.containsKey(pkg)) continue;
             App app = new App();
             app.pkg = pkg;
             app.component = new ComponentName(pkg, ri.activityInfo.name);
@@ -248,8 +237,8 @@ public class HomeActivity extends Activity {
             byPkg.put(pkg, app);
         }
 
-        List<String> order = csv("order", DEFAULT_ORDER);
-        Set<String> hiddenSet = new LinkedHashSet<>(csv("hidden", DEFAULT_HIDDEN));
+        List<String> order = csv("order", Device.DEFAULT_ORDER);
+        Set<String> hiddenSet = new LinkedHashSet<>(csv("hidden", Device.DEFAULT_HIDDEN));
         List<App> ordered = new ArrayList<>();
         for (String pkg : order) if (byPkg.containsKey(pkg)) ordered.add(byPkg.remove(pkg));
         List<App> rest = new ArrayList<>(byPkg.values());
@@ -422,7 +411,7 @@ public class HomeActivity extends Activity {
     }
 
     private void setHidden(App app, boolean hide) {
-        List<String> list = csv("hidden", DEFAULT_HIDDEN);
+        List<String> list = csv("hidden", Device.DEFAULT_HIDDEN);
         list.remove(app.pkg);
         if (hide) list.add(app.pkg);
         saveCsv("hidden", list);

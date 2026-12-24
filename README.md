@@ -1,36 +1,54 @@
 # lite-tv-launcher
 
-A tiny home screen for low-RAM Google TV / Android TV sets. No ads, no recommendation rows, no dependencies, and an APK of about 25 KB.
+A tiny home screen for low-RAM TV sticks and TVs. No ads, no autoplaying trailers, no recommendation rows, no dependencies, and an APK of about 25 KB.
 
-Built for a TCL 32V4C (MediaTek MT5867, 1 GB RAM, Android 14 / Google TV). On that TV it uses about 20 MB of RAM, compared with about 107 MB for the stock Google TV home screen.
+There is one build per device family, each with its own device-specific code:
+
+| Build | For | APK | RAM |
+|---|---|---|---|
+| Google TV | Google TV / Android TV sets (built on a TCL 32V4C, 1 GB RAM, Android 14) | `lite-tv-launcher-google-tv.apk` | ~20 MB (stock home: ~107 MB) |
+| Fire TV | Amazon Fire TV on Fire OS 7/8 (built on a Fire TV Stick 4K Max 2nd Gen) | `lite-tv-launcher-fire-tv.apk` | ~45 MB at 1080p (Amazon home: ~160 MB) |
 
 ## Features
 
-- Clock and date at the top, with **Inputs** (HDMI/source menu) and **Settings** shortcuts
+- Clock and date at the top, with a **Settings** shortcut (and **Inputs** for the HDMI/source menu on Google TV)
 - A 5-column grid of every installed TV app, using each app's banner
 - Long-press OK on an app to move it, hide it, open App info (force stop, clear cache) or uninstall it
 - Hidden apps are kept under a "Hidden apps" tile at the end of the grid
 - Pressing Home while already home jumps back to the first app
 
-The first-run order and hidden set are in `DEFAULT_ORDER` and `DEFAULT_HIDDEN` in `HomeActivity.java`.
+The first-run order and hidden set are in `DEFAULT_ORDER` and `DEFAULT_HIDDEN` in each build's `Device.java`.
 
 ## Download
 
-Every release has a ready-to-install APK. This link always points to the newest one:
+Every release has a ready-to-install APK per device. These links always point to the newest ones:
 
-https://github.com/mannam95/lite-tv-launcher/releases/latest/download/lite-tv-launcher.apk
+- Google TV: https://github.com/mannam95/lite-tv-launcher/releases/latest/download/lite-tv-launcher-google-tv.apk
+- Fire TV: https://github.com/mannam95/lite-tv-launcher/releases/latest/download/lite-tv-launcher-fire-tv.apk
+
+Releases up to v1.0.0 had a single `lite-tv-launcher.apk`, which is the Google TV build.
 
 To install it without a computer:
 
-1. On the TV, install **Downloader** (by AFTVnews) from the Play Store.
-2. Open it and enter the link above. When asked, allow Downloader to install unknown apps.
+1. On the TV, install **Downloader** (by AFTVnews) from the Play Store or the Amazon Appstore.
+2. Open it and enter the link for your device. When asked, allow Downloader to install unknown apps.
 3. Install the APK. Lite TV now appears in your app list.
 
-To make it the home screen you still need a computer once. See [Install on the TV](#install-on-the-tv-over-wi-fi).
+To make it the home screen you still need a computer once. See [Google TV](#google-tv) or [Fire TV](#fire-tv).
+
+## Code layout
+
+```
+app/src/main/       shared home screen (grid, app menu, clock)
+app/src/googleTv/   Google TV: Device.java (defaults, Inputs), registers as the HOME app
+app/src/fireTv/     Fire TV: Device.java (defaults), HomeGuardService (Home button takeover)
+```
+
+To support another device, add a flavor to `productFlavors` in `app/build.gradle` and an `app/src/<flavor>/` folder with its own `Device.java` and `AndroidManifest.xml`. CI then publishes `lite-tv-launcher-<flavor>.apk` with every release, with no workflow change.
 
 ## Releasing
 
-Releases are automatic. Every push to `main` makes CI work out the next version from the commit messages ([Conventional Commits](https://www.conventionalcommits.org)), build a signed APK, tag the commit and publish a GitHub release:
+Releases are automatic. Every push to `main` makes CI work out the next version from the commit messages ([Conventional Commits](https://www.conventionalcommits.org)), build a signed APK for every device, tag the commit and publish a GitHub release:
 
 | Commit prefix | Release |
 |---|---|
@@ -39,7 +57,7 @@ Releases are automatic. Every push to `main` makes CI work out the next version 
 | `fix:`, `perf:` | patch (1.2.3 → 1.2.4) |
 | anything else (`chore:`, `docs:`, `ci:` …) | no release |
 
-The first release is `v1.0.0`. To force a bump, run the **release** workflow manually from the Actions tab.
+To force a bump, run the **release** workflow manually from the Actions tab.
 
 CI signs with the keystore stored in the repo secrets `LTV_KEYSTORE_BASE64`, `LTV_KEYSTORE_PASSWORD`, `LTV_KEY_ALIAS` and `LTV_KEY_PASSWORD`. Every release must use the same key, or installed copies can't update.
 
@@ -49,12 +67,13 @@ You need JDK 17 and the Android SDK (platform 35).
 
 ```sh
 echo "sdk.dir=$HOME/Android/Sdk" > local.properties
-./gradlew assembleRelease
+./gradlew assembleRelease          # every device
+./gradlew assembleFireTvRelease    # just one
 ```
 
-Without the `LTV_*` signing env vars, local release builds are signed with the debug key. They can't update a copy installed from a GitHub release, so uninstall that copy first.
+The APKs land in `app/build/outputs/apk/<flavor>/release/`. Without the `LTV_*` signing env vars, local release builds are signed with the debug key. They can't update a copy installed from a GitHub release, so uninstall that copy first.
 
-## Install on the TV (over Wi-Fi)
+## Google TV
 
 1. On the TV, open **Settings → System → About** and press OK on **Android TV OS build** 7 times.
 2. Open **Developer options** and turn on **Wireless debugging**. Choose **Pair device with pairing code**.
@@ -63,7 +82,7 @@ Without the `LTV_*` signing env vars, local release builds are signed with the d
 ```sh
 adb pair <tv-ip>:<pairing-port> <code>
 adb connect <tv-ip>:<port>
-adb install -r app/build/outputs/apk/release/app-release.apk
+adb install -r lite-tv-launcher-google-tv.apk
 adb shell cmd package set-home-activity com.litetv.launcher/.HomeActivity
 ```
 
@@ -74,12 +93,36 @@ adb shell pm disable-user --user 0 com.google.android.apps.tv.launcherx
 adb shell pm disable-user --user 0 com.google.android.tungsten.setupwraith
 ```
 
-## Undo
+Undo:
 
 ```sh
 adb shell pm enable com.google.android.tungsten.setupwraith
 adb shell pm enable com.google.android.apps.tv.launcherx
 adb uninstall com.litetv.launcher
+```
+
+## Fire TV
+
+Fire OS always sends the Home button to Amazon's home screen, and that app also holds the Settings menu, so it can't be disabled. Instead, Lite TV has a small accessibility service that opens Lite TV the moment Amazon's home screen appears. It only watches which screen is open and reads nothing on it. You may see Amazon's screen for a split second on each Home press.
+
+1. On the Fire TV, open **Settings → My Fire TV → About** and press OK on the first line 7 times.
+2. Open **My Fire TV → Developer options** and turn on **ADB debugging**. The IP is under **About → Network**.
+3. On the laptop (accept the prompt on the TV the first time):
+
+```sh
+adb connect <tv-ip>:5555
+adb install -r lite-tv-launcher-fire-tv.apk
+adb shell settings put secure enabled_accessibility_services com.litetv.launcher.firetv/com.litetv.launcher.HomeGuardService
+adb shell settings put secure accessibility_enabled 1
+```
+
+Fire OS turns the service off whenever the app is updated, so run the two `settings put` lines again after each update. If Amazon's home screen is already showing when the service turns on, open Lite TV once from the app list; from then on (and after every reboot) the Home button lands on Lite TV.
+
+Undo:
+
+```sh
+adb shell settings delete secure enabled_accessibility_services
+adb uninstall com.litetv.launcher.firetv
 ```
 
 ## Troubleshooting

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_guard_description">Opens Lite TV whenever the Amazon home screen appears. It only watches which screen is open and reads nothing on it.</string>
+</resources>

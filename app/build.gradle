@@ -22,6 +22,26 @@ android {
         versionName appVersionName
     }
 
+    // One APK per device family. Device-specific code lives in app/src/<flavor>/.
+    // To support a new device, add a flavor here and its source folder; CI picks it up automatically.
+    flavorDimensions = ["device"]
+    productFlavors {
+        googleTv {
+            dimension "device"
+        }
+        fireTv {
+            dimension "device"
+            applicationIdSuffix ".firetv"
+        }
+    }
+
+    // googleTv -> lite-tv-launcher-google-tv.apk
+    applicationVariants.all { variant ->
+        def device = variant.flavorName.replaceAll(/([A-Z])/, '-$1').toLowerCase()
+        def suffix = variant.buildType.name == "release" ? "" : "-${variant.buildType.name}"
+        variant.outputs.all { outputFileName = "lite-tv-launcher-${device}${suffix}.apk" }
+    }
+
     signingConfigs {
         if (keystoreFile) {
             release {
