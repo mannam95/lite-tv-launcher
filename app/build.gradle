@@ -33,6 +33,10 @@ android {
             dimension "device"
             applicationIdSuffix ".firetv"
         }
+        xgimi {
+            dimension "device"
+            applicationIdSuffix ".xgimi"
+        }
     }
 
     // googleTv -> lite-tv-launcher-google-tv.apk

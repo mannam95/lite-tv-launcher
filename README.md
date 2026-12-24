@@ -8,10 +8,11 @@ There is one build per device family, each with its own device-specific code:
 |---|---|---|---|
 | Google TV | Google TV / Android TV sets (built on a TCL 32V4C, 1 GB RAM, Android 14) | `lite-tv-launcher-google-tv.apk` | ~20 MB (stock home: ~107 MB) |
 | Fire TV | Amazon Fire TV on Fire OS 7/8 (built on a Fire TV Stick 4K Max 2nd Gen) | `lite-tv-launcher-fire-tv.apk` | ~45 MB at 1080p (Amazon home: ~160 MB) |
+| XGIMI | XGIMI projectors on Android TV (built on a Horizon S Pro, Android TV 11) | `lite-tv-launcher-xgimi.apk` | stock home: ~158 MB |
 
 ## Features
 
-- Clock (with seconds) and date at the top, with a **Settings** shortcut (and **Inputs** for the HDMI/source menu on Google TV)
+- Clock (with seconds) and date at the top, with a **Settings** shortcut (and **Inputs** for the HDMI/source menu on Google TV and XGIMI)
 - Live network status beside Settings: Wi-Fi (or Wired) in green, a red crossed-out icon when there's no network, and **VPN on** in green when any VPN app is connected
 - A 5-column grid of every installed TV app, using each app's banner
 - Long-press OK on an app to move it, hide it, open App info (force stop, clear cache) or uninstall it
@@ -26,6 +27,7 @@ Every release has a ready-to-install APK per device. These links always point to
 
 - Google TV: https://github.com/mannam95/lite-tv-launcher/releases/latest/download/lite-tv-launcher-google-tv.apk
 - Fire TV: https://github.com/mannam95/lite-tv-launcher/releases/latest/download/lite-tv-launcher-fire-tv.apk
+- XGIMI: https://github.com/mannam95/lite-tv-launcher/releases/latest/download/lite-tv-launcher-xgimi.apk
 
 Releases up to v1.0.0 had a single `lite-tv-launcher.apk`, which is the Google TV build.
 
@@ -35,7 +37,7 @@ To install it without a computer:
 2. Open it and enter the link for your device. When asked, allow Downloader to install unknown apps.
 3. Install the APK. Lite TV now appears in your app list.
 
-To make it the home screen you still need a computer once. See [Google TV](#google-tv) or [Fire TV](#fire-tv).
+To make it the home screen you still need a computer once. See [Google TV](#google-tv), [Fire TV](#fire-tv) or [XGIMI](#xgimi).
 
 ## Code layout
 
@@ -43,6 +45,7 @@ To make it the home screen you still need a computer once. See [Google TV](#goog
 app/src/main/       shared home screen (grid, app menu, clock)
 app/src/googleTv/   Google TV: Device.java (defaults, Inputs), registers as the HOME app
 app/src/fireTv/     Fire TV: Device.java (defaults), HomeGuardService (Home button takeover)
+app/src/xgimi/      XGIMI: Device.java (defaults, XGIMI source menu), registers as the HOME app
 ```
 
 To support another device, add a flavor to `productFlavors` in `app/build.gradle` and an `app/src/<flavor>/` folder with its own `Device.java` and `AndroidManifest.xml`. CI then publishes `lite-tv-launcher-<flavor>.apk` with every release, with no workflow change.
@@ -124,6 +127,31 @@ Undo:
 ```sh
 adb shell settings delete secure enabled_accessibility_services
 adb uninstall com.litetv.launcher.firetv
+```
+
+## XGIMI
+
+1. On the projector, open **Settings → Device Preferences → About** and press OK on **Build** 7 times.
+2. Open **Device Preferences → Developer options** and turn on **USB Debugging**. This also opens ADB over the network on port 5555. The IP is under **Network & Internet**.
+3. On the laptop (accept the prompt on the projector the first time):
+
+```sh
+adb connect <projector-ip>:5555
+adb install -r lite-tv-launcher-xgimi.apk
+adb shell cmd package set-home-activity com.litetv.launcher.xgimi/com.litetv.launcher.HomeActivity
+```
+
+The stock Android TV home screen declares a higher priority and wins the Home button anyway, so disable it (it stays installed):
+
+```sh
+adb shell pm disable-user --user 0 com.google.android.tvlauncher
+```
+
+Undo, even without a computer: first **Settings → Apps → See all apps → Show system apps → Android TV Home → Enable**, then uninstall Lite TV from **Settings → Apps**. With a computer:
+
+```sh
+adb shell pm enable com.google.android.tvlauncher
+adb uninstall com.litetv.launcher.xgimi
 ```
 
 ## Troubleshooting
