@@ -143,18 +143,30 @@ public class HomeActivity extends Activity {
 
         LinearLayout clock = new LinearLayout(this);
         clock.setOrientation(LinearLayout.VERTICAL);
+        Typeface light = Typeface.create("sans-serif-light", Typeface.NORMAL);
         TextClock time = new TextClock(this);
         time.setFormat12Hour("h:mm");
         time.setFormat24Hour("H:mm");
         time.setTextColor(Color.WHITE);
         time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
-        time.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        time.setTypeface(light);
+        // Smaller and dimmer than the time, on the same baseline.
+        TextClock seconds = new TextClock(this);
+        seconds.setFormat12Hour(":ss");
+        seconds.setFormat24Hour(":ss");
+        seconds.setTextColor(TEXT_DIM);
+        seconds.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        seconds.setTypeface(light);
+        LinearLayout timeRow = new LinearLayout(this);
+        timeRow.setOrientation(LinearLayout.HORIZONTAL);
+        timeRow.addView(time);
+        timeRow.addView(seconds);
         TextClock date = new TextClock(this);
         date.setFormat12Hour("EEEE, d MMMM");
         date.setFormat24Hour("EEEE, d MMMM");
         date.setTextColor(TEXT_DIM);
         date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        clock.addView(time);
+        clock.addView(timeRow);
         clock.addView(date);
         header.addView(clock, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
