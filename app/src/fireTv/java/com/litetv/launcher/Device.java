@@ -20,9 +20,9 @@ final class Device {
             "com.amazon.tv.launcher", "com.amazon.tv.settings.v2", "com.amazon.ftv.profilepicker",
             "com.amazon.ftv.screensaver", "com.amazon.hedwig", "com.amazon.ssm", "com.amazon.tahoe",
             "com.amazon.firetv.troubleshooting", "com.amazon.whasettings"));
-    static final String DEFAULT_ORDER = "com.netflix.ninja,com.amazon.firebat,com.amazon.firetv.youtube,"
-            + "in.startv.hotstar,com.zee5.amazon,com.suntv.sunnxt,com.onemainstream.sonyliv.android,"
-            + "ahaflix.tv,com.surfshark.vpnclient.android,com.amazon.cloud9,com.esaba.downloader";
+    static final String DEFAULT_ORDER = "com.surfshark.vpnclient.android,com.amazon.firetv.youtube,com.netflix.ninja,"
+            + "in.startv.hotstar,com.amazon.firebat,com.zee5.amazon,com.suntv.sunnxt,"
+            + "com.onemainstream.sonyliv.android,ahaflix.tv,com.amazon.cloud9,com.esaba.downloader";
     static final String DEFAULT_HIDDEN = "";
 
     private Device() {}
