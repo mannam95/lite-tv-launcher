@@ -11,6 +11,7 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -19,8 +20,14 @@ import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -51,6 +58,9 @@ public class HomeActivity extends Activity {
     private static final int TILE_H = 86;
     private static final int ACCENT = 0xFFFFB547;
     private static final int TEXT_DIM = 0xFF8A94A6;
+    private static final int STATUS_ON = 0xFF4ADE80;
+    private static final int STATUS_OFF = 0x998A94A6;
+    private static final int STATUS_ALERT = 0xFFFF5A5F;
 
     // Device-specific defaults (excluded apps, first-run order and hidden set) live in each flavor's Device.java.
 
@@ -70,6 +80,26 @@ public class HomeActivity extends Activity {
     private final List<App> hidden = new ArrayList<>();
     private boolean dirty = true;
     private String focusPkg;
+    private ImageView netIcon;
+    private TextView netLabel;
+    private ImageView vpnIcon;
+    private TextView vpnLabel;
+
+    // Every network the app can see, VPNs included. Callbacks run on the main thread.
+    private final Map<Network, NetworkCapabilities> networks = new HashMap<>();
+    private final ConnectivityManager.NetworkCallback networkCallback = new ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+            networks.put(network, caps);
+            updateStatus();
+        }
+
+        @Override
+        public void onLost(Network network) {
+            networks.remove(network);
+            updateStatus();
+        }
+    };
 
     private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
         @Override
@@ -92,10 +122,19 @@ public class HomeActivity extends Activity {
         filter.addAction(Intent.ACTION_PACKAGE_REPLACED);
         filter.addDataScheme("package");
         registerReceiver(packageReceiver, filter);
+
+        // The default request excludes VPNs; dropping NOT_VPN makes any VPN app's connection visible.
+        updateStatus();
+        NetworkRequest all = new NetworkRequest.Builder()
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build();
+        getSystemService(ConnectivityManager.class)
+                .registerNetworkCallback(all, networkCallback, new Handler(Looper.getMainLooper()));
     }
 
     @Override
     protected void onDestroy() {
+        getSystemService(ConnectivityManager.class).unregisterNetworkCallback(networkCallback);
         unregisterReceiver(packageReceiver);
         super.onDestroy();
     }
@@ -170,6 +209,15 @@ public class HomeActivity extends Activity {
         clock.addView(date);
         header.addView(clock, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
+        netIcon = new ImageView(this);
+        netLabel = new TextView(this);
+        vpnIcon = new ImageView(this);
+        vpnLabel = new TextView(this);
+        header.addView(statusItem(netIcon, netLabel));
+        header.addView(new View(this), new LinearLayout.LayoutParams(dp(20), 1));
+        header.addView(statusItem(vpnIcon, vpnLabel));
+        header.addView(new View(this), new LinearLayout.LayoutParams(dp(24), 1));
+
         Intent inputs = Device.inputs(this);
         if (inputs != null) {
             header.addView(chip("Inputs", v -> safeStart(inputs)));
@@ -197,6 +245,39 @@ public class HomeActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         root.setClipChildren(false);
         return root;
+    }
+
+    // Not focusable: the remote skips straight from the grid to the chips.
+    private View statusItem(ImageView icon, TextView label) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.HORIZONTAL);
+        item.setGravity(Gravity.CENTER_VERTICAL);
+        item.addView(icon, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        label.setPadding(dp(6), 0, 0, 0);
+        item.addView(label);
+        return item;
+    }
+
+    private void setStatus(ImageView icon, TextView label, int drawable, String text, int color) {
+        icon.setImageResource(drawable);
+        icon.setImageTintList(ColorStateList.valueOf(color));
+        label.setText(text);
+        label.setTextColor(color);
+    }
+
+    // A VPN network also reports its underlying Wi-Fi on newer Android, so check VPN first.
+    private void updateStatus() {
+        boolean wifi = false, wired = false, vpn = false;
+        for (NetworkCapabilities caps : networks.values()) {
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) vpn = true;
+            else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) wifi = true;
+            else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) wired = true;
+        }
+        if (wired) setStatus(netIcon, netLabel, R.drawable.ic_ethernet, "Wired", STATUS_ON);
+        else if (wifi) setStatus(netIcon, netLabel, R.drawable.ic_wifi, "Wi-Fi", STATUS_ON);
+        else setStatus(netIcon, netLabel, R.drawable.ic_wifi_off, "No Wi-Fi", STATUS_ALERT);
+        setStatus(vpnIcon, vpnLabel, R.drawable.ic_vpn, vpn ? "VPN on" : "VPN off", vpn ? STATUS_ON : STATUS_OFF);
     }
 
     private TextView chip(String text, View.OnClickListener click) {

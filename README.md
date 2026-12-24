@@ -11,7 +11,8 @@ There is one build per device family, each with its own device-specific code:
 
 ## Features
 
-- Clock and date at the top, with a **Settings** shortcut (and **Inputs** for the HDMI/source menu on Google TV)
+- Clock (with seconds) and date at the top, with a **Settings** shortcut (and **Inputs** for the HDMI/source menu on Google TV)
+- Live network status beside Settings: Wi-Fi (or Wired) in green, a red crossed-out icon when there's no network, and **VPN on** in green when any VPN app is connected
 - A 5-column grid of every installed TV app, using each app's banner
 - Long-press OK on an app to move it, hide it, open App info (force stop, clear cache) or uninstall it
 - Hidden apps are kept under a "Hidden apps" tile at the end of the grid
