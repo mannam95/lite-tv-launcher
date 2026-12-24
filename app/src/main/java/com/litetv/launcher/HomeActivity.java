@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -52,10 +53,10 @@ import java.util.Set;
 
 public class HomeActivity extends Activity {
 
-    // 5 x (152 + 16) dp fits the 960dp-wide width of a 720p tvdpi screen.
-    private static final int COLUMNS = 5;
-    private static final int TILE_W = 152;
-    private static final int TILE_H = 86;
+    // Tile size limits; see gridLayout().
+    private static final int MIN_TILE_W = 90;
+    private static final int MAX_TILE_W = 260;
+    private static final int GAP = 8;
     private static final int ACCENT = 0xFFFFB547;
     private static final int TEXT_DIM = 0xFF8A94A6;
     private static final int STATUS_ON = 0xFF4ADE80;
@@ -68,8 +69,7 @@ public class HomeActivity extends Activity {
         String pkg;
         ComponentName component;
         CharSequence label;
-        Drawable banner;
-        Drawable icon;
+        ActivityInfo info;
         boolean system;
     }
 
@@ -160,9 +160,21 @@ public class HomeActivity extends Activity {
     }
 
     // Apps ship banners up to full HD; keep only a tile-sized copy so the originals can be freed.
+    // Scales to cover the tile and crops the overflow, so logos never get stretched.
     private Drawable shrink(Drawable d, int w, int h) {
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        d.setBounds(0, 0, w, h);
+        int iw = d.getIntrinsicWidth();
+        int ih = d.getIntrinsicHeight();
+        if (iw > 0 && ih > 0) {
+            float scale = Math.max((float) w / iw, (float) h / ih);
+            int sw = Math.round(iw * scale);
+            int sh = Math.round(ih * scale);
+            int left = (w - sw) / 2;
+            int top = (h - sh) / 2;
+            d.setBounds(left, top, left + sw, top + sh);
+        } else {
+            d.setBounds(0, 0, w, h);
+        }
         d.draw(new Canvas(bmp));
         return new BitmapDrawable(getResources(), bmp);
     }
@@ -236,10 +248,13 @@ public class HomeActivity extends Activity {
 
         scroll = new ScrollView(this);
         scroll.setClipToPadding(false);
-        scroll.setPadding(dp(8), dp(10), dp(8), dp(40));
+        scroll.setPadding(dp(8), dp(10), dp(8), dp(24));
         scroll.setVerticalScrollBarEnabled(false);
+        // Tile sizes depend on the space the grid gets, so rebuild whenever that changes.
+        scroll.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (r - l != oldR - oldL || b - t != oldB - oldT) v.post(this::refresh);
+        });
         grid = new GridLayout(this);
-        grid.setColumnCount(COLUMNS);
         grid.setClipChildren(false);
         scroll.addView(grid);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -335,9 +350,7 @@ public class HomeActivity extends Activity {
             app.pkg = pkg;
             app.component = new ComponentName(pkg, ri.activityInfo.name);
             app.label = ri.loadLabel(pm);
-            Drawable banner = ri.activityInfo.loadBanner(pm);
-            if (banner != null) app.banner = shrink(banner, dp(TILE_W), dp(TILE_H));
-            else app.icon = shrink(ri.loadIcon(pm), dp(48), dp(48));
+            app.info = ri.activityInfo;
             app.system = (ri.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
             byPkg.put(pkg, app);
         }
@@ -365,16 +378,27 @@ public class HomeActivity extends Activity {
     // ---- grid -------------------------------------------------------------
 
     private void refresh() {
+        if (scroll.getWidth() == 0) return; // the layout listener refreshes once sizes are known
         dirty = false;
         View focused = getCurrentFocus();
         if (focusPkg == null && focused != null && focused.getTag(R.id.pkg) != null) {
             focusPkg = (String) focused.getTag(R.id.pkg);
         }
         loadApps();
+        int[] size = gridLayout(visible.size() + (hidden.isEmpty() ? 0 : 1));
+        int cellW = size[1];
+        int cellH = size[2];
+        int w = size[3];
+        int h = size[4];
+        PackageManager pm = getPackageManager();
         grid.removeAllViews();
+        grid.setColumnCount(size[0]);
         View toFocus = null;
         for (App app : visible) {
-            View cell = tile(app.label, app.banner, app.icon, v -> launch(app), v -> {
+            Drawable banner = app.info.loadBanner(pm);
+            Drawable art = banner != null ? shrink(banner, w, h) : null;
+            Drawable icon = banner == null ? shrink(app.info.loadIcon(pm), h / 2, h / 2) : null;
+            View cell = tile(app.label, art, icon, cellW, cellH, w, h, v -> launch(app), v -> {
                 showMenu(app);
                 return true;
             });
@@ -384,20 +408,69 @@ public class HomeActivity extends Activity {
             grid.addView(cell);
         }
         if (!hidden.isEmpty()) {
-            grid.addView(tile("Hidden apps (" + hidden.size() + ")", null, null, v -> showHidden(), null));
+            grid.addView(tile("Hidden apps (" + hidden.size() + ")", null, null, cellW, cellH, w, h, v -> showHidden(), null));
         }
         focusPkg = null;
         if (toFocus == null && grid.getChildCount() > 0) toFocus = grid.getChildAt(0).findViewWithTag("card");
         if (toFocus != null) toFocus.requestFocus();
     }
 
-    private View tile(CharSequence label, Drawable banner, Drawable icon,
+    // Splits the whole grid area into equal cells (so rows and columns spread across all the free space)
+    // and picks the column count with the largest tiles. Tiles flex between 16:9 (banner shape, so logos
+    // are never cut at the sides) and 2:1, where only plain background is trimmed top and bottom. Below MIN_TILE_W the grid falls back to fixed 16:9 tiles and scrolls.
+    // Returns {columns, cell width, cell height, tile width, tile height}.
+    private int[] gridLayout(int count) {
+        int n = Math.max(1, count);
+        int availW = scroll.getWidth() - scroll.getPaddingLeft() - scroll.getPaddingRight();
+        int availH = scroll.getHeight() - scroll.getPaddingTop() - scroll.getPaddingBottom();
+        int gap = dp(GAP) * 2;
+        TextView probe = nameView("Ag");
+        probe.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        int labelH = probe.getMeasuredHeight();
+        int[] best = null;
+        long bestArea = 0;
+        for (int cols = 1; cols <= n; cols++) {
+            int rows = (n + cols - 1) / cols;
+            int cellW = availW / cols;
+            int cellH = availH / rows;
+            int w = Math.min(cellW - gap, dp(MAX_TILE_W));
+            int h = cellH - gap - labelH;
+            if (w * 9 < h * 16) h = w * 9 / 16;
+            if (w > h * 2) w = h * 2;
+            if (w < dp(MIN_TILE_W) || h <= 0) continue;
+            if ((long) w * h > bestArea) {
+                bestArea = (long) w * h;
+                best = new int[]{cols, cellW, cellH, w, h};
+            }
+        }
+        if (best == null) {
+            int w = dp(MIN_TILE_W);
+            int h = w * 9 / 16;
+            best = new int[]{Math.max(1, availW / (w + gap)), w + gap, h + gap + labelH, w, h};
+        }
+        return best;
+    }
+
+    private TextView nameView(CharSequence label) {
+        TextView name = new TextView(this);
+        name.setText(label);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        name.setTextColor(TEXT_DIM);
+        name.setSingleLine(true);
+        name.setGravity(Gravity.CENTER_HORIZONTAL);
+        name.setPadding(0, dp(6), 0, 0);
+        return name;
+    }
+
+    private View tile(CharSequence label, Drawable banner, Drawable icon, int cellW, int cellH, int w, int h,
                       View.OnClickListener click, View.OnLongClickListener longClick) {
         LinearLayout cell = new LinearLayout(this);
         cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER);
         cell.setClipChildren(false);
         GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-        lp.setMargins(dp(8), dp(8), dp(8), dp(8));
+        lp.width = cellW;
+        lp.height = cellH;
         cell.setLayoutParams(lp);
 
         FrameLayout card = new FrameLayout(this);
@@ -426,7 +499,7 @@ public class HomeActivity extends Activity {
         } else if (icon != null) {
             ImageView img = new ImageView(this);
             img.setImageDrawable(icon);
-            card.addView(img, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
+            card.addView(img, new FrameLayout.LayoutParams(h / 2, h / 2, Gravity.CENTER));
         } else {
             TextView t = new TextView(this);
             t.setText(label);
@@ -440,13 +513,7 @@ public class HomeActivity extends Activity {
         ring.setCornerRadius(dp(10));
         ring.setStroke(dp(3), Color.WHITE);
 
-        TextView name = new TextView(this);
-        name.setText(label);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        name.setTextColor(TEXT_DIM);
-        name.setSingleLine(true);
-        name.setGravity(Gravity.CENTER_HORIZONTAL);
-        name.setPadding(0, dp(6), 0, 0);
+        TextView name = nameView(label);
 
         card.setOnFocusChangeListener((v, focused) -> {
             float s = focused ? 1.08f : 1f;
@@ -465,8 +532,8 @@ public class HomeActivity extends Activity {
         card.setOnClickListener(click);
         if (longClick != null) card.setOnLongClickListener(longClick);
 
-        cell.addView(card, new LinearLayout.LayoutParams(dp(TILE_W), dp(TILE_H)));
-        cell.addView(name, new LinearLayout.LayoutParams(dp(TILE_W), ViewGroup.LayoutParams.WRAP_CONTENT));
+        cell.addView(card, new LinearLayout.LayoutParams(w, h));
+        cell.addView(name, new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT));
         return cell;
     }
 
