@@ -11,9 +11,12 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -115,6 +118,14 @@ public class HomeActivity extends Activity {
     @Override
     public void onBackPressed() {
         // Home screen has nowhere to go back to.
+    }
+
+    // Apps ship banners up to full HD; keep only a tile-sized copy so the originals can be freed.
+    private Drawable shrink(Drawable d, int w, int h) {
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        d.setBounds(0, 0, w, h);
+        d.draw(new Canvas(bmp));
+        return new BitmapDrawable(getResources(), bmp);
     }
 
     private int dp(float v) {
@@ -231,8 +242,9 @@ public class HomeActivity extends Activity {
             app.pkg = pkg;
             app.component = new ComponentName(pkg, ri.activityInfo.name);
             app.label = ri.loadLabel(pm);
-            app.banner = ri.activityInfo.loadBanner(pm);
-            if (app.banner == null) app.icon = ri.loadIcon(pm);
+            Drawable banner = ri.activityInfo.loadBanner(pm);
+            if (banner != null) app.banner = shrink(banner, dp(TILE_W), dp(TILE_H));
+            else app.icon = shrink(ri.loadIcon(pm), dp(48), dp(48));
             app.system = (ri.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
             byPkg.put(pkg, app);
         }
